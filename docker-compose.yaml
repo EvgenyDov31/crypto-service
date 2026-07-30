@@ -1,0 +1,88 @@
+services:
+
+  postgres:
+    image: postgres:17
+    container_name: crypto_postgres
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: crypto_user
+      POSTGRES_PASSWORD: crypto_password
+      POSTGRES_DB: crypto_db
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    ports:
+      - "5432:5432"
+
+
+  redis:
+    image: redis:7
+    container_name: crypto_redis
+
+    ports:
+      - "6379:6379"
+
+
+  worker:
+    build: .
+
+    container_name: crypto_worker
+
+    restart: unless-stopped
+
+    depends_on:
+      - postgres
+      - redis
+
+    environment:
+      DATABASE_URL: postgresql+psycopg2://crypto_user:crypto_password@postgres:5432/crypto_db
+      REDIS_URL: redis://redis:6379/0
+
+    command:
+      celery -A app.celery_app worker --loglevel=info
+
+
+  beat:
+    build: .
+
+    container_name: crypto_beat
+
+    restart: unless-stopped
+
+    depends_on:
+      - redis
+
+    environment:
+      DATABASE_URL: postgresql+psycopg2://crypto_user:crypto_password@postgres:5432/crypto_db
+      REDIS_URL: redis://redis:6379/0
+
+    command:
+      celery -A app.celery_app beat --loglevel=info
+
+
+  api:
+    build: .
+
+    container_name: crypto_api
+
+    restart: unless-stopped
+
+    command: uvicorn app.api.main:app --host 0.0.0.0 --port 8000
+
+    ports:
+      - "8000:8000"
+
+    environment:
+      DATABASE_URL: postgresql+psycopg2://crypto_user:crypto_password@postgres:5432/crypto_db
+
+    depends_on:
+      - postgres
+
+    volumes:
+      - .:/app
+
+volumes:
+  postgres_data:
